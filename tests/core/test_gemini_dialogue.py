@@ -31,8 +31,8 @@ def test_translate_audio_dialogue_mode(mock_gemini_client):
         mock_response_1 = MagicMock()
         mock_response_1.text = json.dumps({
             "segments": [
-                {"speaker": "A", "category": "Man", "text": "Hello.", "approx_duration_ratio": 0.5},
-                {"speaker": "B", "category": "Woman", "text": "Hi there.", "approx_duration_ratio": 0.5}
+                {"speaker": "A", "category": "Man", "text": "Hello.", "start_time_sec": 0.5},
+                {"speaker": "B", "category": "Woman", "text": "Hi there.", "start_time_sec": 1.5}
             ]
         })
         
@@ -68,13 +68,15 @@ def test_translate_audio_dialogue_mode(mock_gemini_client):
                  mock_segment.__add__.return_value = mock_segment
                  mock_load.return_value = mock_segment
                  
-                 mock_gemini_client.translate_audio(
+                 result, start_offset, end_offset = mock_gemini_client.translate_audio(
                     "dummy_path.mp3", 
                     "English", 
                     duration_hint_sec=10.0, 
                     mode="dialogue"
                 )
                  assert mock_load.call_count == 2
+                 assert start_offset == 0.5
+                 assert end_offset == 10.0
 
 def test_get_voice_for_category(mock_gemini_client):
     assert mock_gemini_client._get_voice_for_category("Young Man") == "Puck"
@@ -104,8 +106,10 @@ def test_process_dialogue_no_segments_fallback(mock_gemini_client):
             mock_response_tts
         ]
 
-        result = mock_gemini_client.translate_audio("path", "En", mode="dialogue", duration_hint_sec=10.0)
+        result, start_offset, end_offset = mock_gemini_client.translate_audio("path", "En", mode="dialogue", duration_hint_sec=10.0)
         
         # Should call generate_content twice (1 analysis, 1 fallback TTS)
         assert mock_gemini_client.client.models.generate_content.call_count == 2
         assert result == b"fallback_audio"
+        assert start_offset == 0.0
+        assert end_offset == 10.0

@@ -87,7 +87,7 @@ class TranslationOrchestrator:
                         # We ask Gemini to match the duration of the chunk for sync
                         logger.info(f"Sending audio chunk to Gemini (Mode: {mode})...")
                         
-                        translated_bytes = self.gemini_client.translate_audio(
+                        translated_bytes, start_offset_sec, end_offset_sec = self.gemini_client.translate_audio(
                             str(temp_chunk_path), 
                             target_lang, 
                             duration_hint_sec=chunk_duration,
@@ -158,16 +158,27 @@ class TranslationOrchestrator:
                         # Trim silence to improve sync
                         translated_segment = self.audio_processor.trim_silence(translated_segment)
                         
-                        # Check Duration & Adjust if strictly needed (simple fallback)
+                        # Check Duration & Adjust based on precise speech timestamps
                         actual_duration = len(translated_segment) / 1000.0
-                        diff = abs(actual_duration - chunk_duration)
-                        if diff > 0.2: # Drift threshold reduced to 0.2s for tighter sync
-                            logger.warning(f"Drift detected in chunk {i}: target {chunk_duration}s, got {actual_duration}s. Attempting speed correction.")
-                            translated_segment = self.audio_processor.speed_match(translated_segment, chunk_duration)
                         
+                        # Use Gemini's identified speech window instead of full chunk duration
+                        target_speech_duration = end_offset_sec - start_offset_sec
+                        
+                        # Validate that target_speech_duration is reasonable 
+                        if target_speech_duration <= 0 or target_speech_duration > chunk_duration:
+                            logger.warning(f"Invalid speech duration {target_speech_duration}s calculated from offsets. Falling back to chunk_duration {chunk_duration}s.")
+                            target_speech_duration = chunk_duration
+                            
+                        diff = abs(actual_duration - target_speech_duration)
+                        if diff > 0.2: # Drift threshold reduced to 0.2s for tighter sync
+                            logger.warning(f"Drift detected in chunk {i}: target speech {target_speech_duration:.3f}s, got {actual_duration:.3f}s. Attempting speed correction.")
+                            translated_segment = self.audio_processor.speed_match(translated_segment, target_speech_duration)
+                        
+                        true_start_ms = chunk_start + int(start_offset_sec * 1000)
+
                         translated_segments_data.append({
                             'audio': translated_segment,
-                            'start': chunk_start
+                            'start': true_start_ms
                         })
                         translated_chunk_success = True
                         break # Success, exit retry loop

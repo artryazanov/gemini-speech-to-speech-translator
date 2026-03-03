@@ -18,7 +18,7 @@ def download_content(url: str, output_dir: Path, prefer_video: bool = False) -> 
     
     ydl_opts = {
         'format': format_selection,
-        'outtmpl': str(output_dir / '%(title)s [%(id)s].%(ext)s'),
+        'outtmpl': str(output_dir / '%(id)s.%(ext)s'), # Use ID to avoid 'File name too long' OS limit errors
         'noplaylist': True,
         'quiet': True,
         'overwrites': True,

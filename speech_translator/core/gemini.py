@@ -56,10 +56,10 @@ class GeminiClient:
                        target_lang: str, 
                        duration_hint_sec: Optional[float] = None,
                        voice_name: str = "Auto",
-                       mode: str = "monologue") -> bytes:
+                       mode: str = "monologue") -> tuple[bytes, float, float]:
         """
         Handles both Monologue and Dialogue modes.
-        Returns: raw audio bytes (MP3/WAV).
+        Returns: raw audio bytes (MP3/WAV), start offset (sec), and end offset (sec).
         """
         with open(audio_file_path, "rb") as f:
             audio_bytes = f.read()
@@ -71,7 +71,7 @@ class GeminiClient:
         else:
             return self._process_dialogue(audio_bytes, target_lang, duration_hint_sec)
 
-    def _process_monologue(self, audio_bytes: bytes, target_lang: str, duration_hint_sec: Optional[float], voice_name: str) -> bytes:
+    def _process_monologue(self, audio_bytes: bytes, target_lang: str, duration_hint_sec: Optional[float], voice_name: str) -> tuple[bytes, float, float]:
         """
         Two-step translation with Advanced Auto-Voice detection (Legacy/Monologue Mode):
         1. Audio -> Translated Text + Detailed Speaker Classification
@@ -81,6 +81,8 @@ class GeminiClient:
 
         translated_text = ""
         selected_voice = voice_name
+        start_offset_sec = 0.0
+        end_offset_sec = duration_hint_sec if duration_hint_sec else 0.0
 
         try:
             if voice_name == "Auto":
@@ -91,11 +93,15 @@ class GeminiClient:
                     f"   Classify into one of these exact categories:\n"
                     f"   ['Boy', 'Young Man', 'Man', 'Elderly Man', 'Girl', 'Young Woman', 'Woman', 'Elderly Woman']\n"
                     f"2. Translate the spoken content into {target_lang}.\n"
-                    f"3. Try to keep the speech duration close to {duration_hint_sec:.1f} seconds.\n\n"
+                    f"3. Try to keep the speech duration close to {duration_hint_sec:.1f} seconds.\n"
+                    f"4. IDENTIFY the exact start time in seconds (e.g., 15.2) when the first spoken word actually begins in this audio.\n"
+                    f"5. IDENTIFY the exact end time in seconds (e.g., 28.5) when the last spoken word actually ends in this audio.\n\n"
                     f"Return ONLY a JSON object with this structure:\n"
                     f"{{\n"
                     f"  \"category\": \"CATEGORY_NAME\",\n"
-                    f"  \"text\": \"TRANSLATED_TEXT\"\n"
+                    f"  \"text\": \"TRANSLATED_TEXT\",\n"
+                    f"  \"start_offset_sec\": 0.0,\n"
+                    f"  \"end_offset_sec\": 0.0\n"
                     f"}}"
                 )
                 
@@ -121,6 +127,8 @@ class GeminiClient:
                     data = json.loads(response_text.text)
                     translated_text = data.get("text", "").strip()
                     category = data.get("category", "Woman") # Fallback
+                    start_offset_sec = float(data.get("start_offset_sec", 0.0))
+                    end_offset_sec = float(data.get("end_offset_sec", end_offset_sec))
                     
                     # Mapping logic: 8 categories -> 5 voices
                     # Voices: Puck (M), Charon (M-Deep), Fenrir (M-Strong), Kore (F), Aoede (F-High)
@@ -179,16 +187,16 @@ class GeminiClient:
             raise
 
         # --- Step 2: Generate audio (TTS) ---
-        return self._generate_tts(translated_text, selected_voice)
+        return self._generate_tts(translated_text, selected_voice), start_offset_sec, end_offset_sec
 
-    def _process_dialogue(self, audio_bytes: bytes, target_lang: str, duration_hint_sec: Optional[float]) -> bytes:
+    def _process_dialogue(self, audio_bytes: bytes, target_lang: str, duration_hint_sec: Optional[float]) -> tuple[bytes, float, float]:
         """
         Advanced handling for multiple speakers.
-        1. Diarize & Translate -> List of segments.
+        1. Diarize & Translate -> List of segments with accurate start times.
         2. TTS each segment with specific voice.
-        3. Stitch audio together.
+        3. Stitch audio together matching original pauses.
         """
-        # 1. Prompt for structured dialogue
+        # 1. Prompt for structured dialogue with timestamps
         prompt_text = (
             f"You are a professional dubbing director. Listen to this audio chunk.\n"
             f"It contains a dialogue or multiple speakers.\n"
@@ -198,12 +206,13 @@ class GeminiClient:
             f"   Do not split speakers based on intonation, emotion, or short pauses. If the voice sounds similar, treat it as the same speaker.\n"
             f"3. Classify each speaker's voice: ['Boy', 'Man', 'Deep Man', 'Girl', 'Woman', 'Elderly'].\n"
             f"4. Translate the phrase to {target_lang}.\n"
-            f"{f'5. Try to keep the total speech duration close to {duration_hint_sec:.1f} seconds.' if duration_hint_sec else ''}\n"
+            f"5. IDENTIFY the exact start time in seconds (e.g., 2.5) for each phrase relative to the beginning of this audio chunk.\n"
+            f"6. IDENTIFY the exact end time in seconds (e.g., 5.0) for each phrase relative to the beginning of this audio chunk.\n"
             f"Return ONLY a JSON object with a list 'segments':\n"
             f"{{\n"
             f"  \"segments\": [\n"
-            f"    {{\"speaker\": \"A\", \"category\": \"Man\", \"text\": \"Hello there.\", \"approx_duration_ratio\": 0.2}},\n"
-            f"    {{\"speaker\": \"B\", \"category\": \"Woman\", \"text\": \"Hi! How are you?\", \"approx_duration_ratio\": 0.8}}\n"
+            f"    {{\"speaker\": \"A\", \"category\": \"Man\", \"text\": \"Hello there.\", \"start_time_sec\": 1.2, \"end_time_sec\": 2.8}},\n"
+            f"    {{\"speaker\": \"B\", \"category\": \"Woman\", \"text\": \"Hi! How are you?\", \"start_time_sec\": 3.5, \"end_time_sec\": 5.1}}\n"
             f"  ]\n"
             f"}}"
         )
@@ -230,10 +239,16 @@ class GeminiClient:
                 logger.warning("No segments detected in dialogue. Falling back to simple translation.")
                 # Fallback: treat everything as one text
                 full_text = " ".join([s.get("text", "") for s in segments])
-                return self._generate_tts(full_text, "Kore")
+                tts_bytes = self._generate_tts(full_text, "Kore")
+                return tts_bytes, 0.0, duration_hint_sec if duration_hint_sec else 0.0
 
-            # 2. Process segments and generate Audio
+            # Определяем глобальное смещение для всего чанка (время начала самой первой фразы)
+            first_offset_sec = float(segments[0].get("start_time_sec", 0.0))
+            last_offset_sec = float(segments[-1].get("end_time_sec", duration_hint_sec if duration_hint_sec else 0.0))
+
             combined_audio = AudioSegment.empty()
+            # Отслеживаем "внутреннее" время чанка для правильной расстановки пауз
+            current_time_sec = first_offset_sec 
             
             # Print Speaker Summary
             unique_speakers = {}
@@ -257,32 +272,39 @@ class GeminiClient:
                 text = seg.get("text", "").strip()
                 category = seg.get("category", "Woman")
                 speaker_id = seg.get("speaker", "A")
+                seg_start = float(seg.get("start_time_sec", current_time_sec))
                 
-                # Clean text for TTS stability
                 text = self._clean_text_for_tts(text)
 
                 if not text:
                     continue
                     
-                # Choose voice
+                # Если новая фраза начинается позже, чем закончилась предыдущая, добавляем тишину
+                if seg_start > current_time_sec:
+                    gap_ms = int((seg_start - current_time_sec) * 1000)
+                    # Ограничиваем паузу, чтобы избежать слишком длинной искусственной тишины при ошибках модели
+                    gap_ms = min(gap_ms, 15000) 
+                    combined_audio += AudioSegment.silent(duration=gap_ms)
+                    current_time_sec = seg_start
+
                 voice = self._get_voice_for_category(category, speaker_id)
-                logger.info(f"  [{i+1}] Spk {speaker_id} ({category}) -> {voice}: '{text[:30]}...'")
+                logger.info(f"  [{i+1}] Spk {speaker_id} ({category}) -> {voice} at {seg_start}s: '{text[:30]}...'")
                 
                 # Generate audio for segment
                 audio_bytes_chunk = self._generate_tts(text, voice)
                 
-                # Convert bytes -> AudioSegment
                 try:
                     seg_audio = self._load_audio_bytes(audio_bytes_chunk)
                     combined_audio += seg_audio
-                    # Optional: Add small pause between segments if needed
+                    # Сдвигаем текущее время вперед на длину сгенерированной фразы
+                    current_time_sec += len(seg_audio) / 1000.0 
                 except Exception as e:
                     logger.error(f"Error processing segment audio: {e}")
             
-            # 3. Return combined bytes
+            # 3. Return combined bytes and the offset of the very first phrase + last phrase
             output_buffer = io.BytesIO()
             combined_audio.export(output_buffer, format="mp3")
-            return output_buffer.getvalue()
+            return output_buffer.getvalue(), first_offset_sec, last_offset_sec
 
         except Exception as e:
             logger.error(f"Dialogue processing failed: {e}")

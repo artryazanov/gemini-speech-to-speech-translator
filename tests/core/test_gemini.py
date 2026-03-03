@@ -43,10 +43,12 @@ class TestGeminiClient:
             mock_response_step2  # Step 2: TTS
         ]
         
-        result = client.translate_audio(str(audio_file), "English", voice_name="Auto", duration_hint_sec=5.0)
+        result, start_offset, end_offset = client.translate_audio(str(audio_file), "English", voice_name="Auto", duration_hint_sec=5.0)
         
         # Verify result is the audio bytes from Step 2
         assert result == b"translated_audio_bytes"
+        assert start_offset == 0.0
+        assert end_offset == 5.0
         
         # Verify API calls
         assert mock_gemini_client.models.generate_content.call_count == 2
@@ -79,7 +81,7 @@ class TestGeminiClient:
         
         mock_gemini_client.models.generate_content.side_effect = [mock_response_1, mock_response_2]
         
-        client.translate_audio(str(audio_file), "Russian", voice_name="Fenrir", duration_hint_sec=5.0)
+        result, start_offset, end_offset = client.translate_audio(str(audio_file), "Russian", voice_name="Fenrir", duration_hint_sec=5.0)
         
         # Verify TTS used "Fenrir"
         args_2, kwargs_2 = mock_gemini_client.models.generate_content.call_args_list[1]
@@ -103,7 +105,7 @@ class TestGeminiClient:
         
         mock_gemini_client.models.generate_content.side_effect = [mock_response_1, mock_response_2]
         
-        client.translate_audio(str(audio_file), "En", voice_name="Auto", duration_hint_sec=5.0)
+        result, start_offset, end_offset = client.translate_audio(str(audio_file), "En", voice_name="Auto", duration_hint_sec=5.0)
         
         # Should catch JSONDecodeError and fall back to "Kore"
         args_2, kwargs_2 = mock_gemini_client.models.generate_content.call_args_list[1]

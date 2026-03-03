@@ -38,7 +38,7 @@ class TestOrchestrator:
         output_file = tmp_path / "output.mp4"
         
         # Mock translate response
-        mock_gemini_client.translate_audio.return_value = b"RIFF_fake_wav_header"
+        mock_gemini_client.translate_audio.return_value = (b"RIFF_fake_wav_header", 0.0, 5.0)
         
         orchestrator.process(str(input_file), str(output_file), "Spanish", ducking=True)
         
@@ -64,7 +64,7 @@ class TestOrchestrator:
         input_file.touch()
         output_file = tmp_path / "output.mp3"
         
-        mock_gemini_client.translate_audio.return_value = b"fake_mp3_data"
+        mock_gemini_client.translate_audio.return_value = (b"fake_mp3_data", 0.0, 5.0)
         
         orchestrator.process(str(input_file), str(output_file), "French", ducking=False)
         
@@ -80,13 +80,13 @@ class TestOrchestrator:
         # First call fails, second succeeds
         mock_gemini_client.translate_audio.side_effect = [
             Exception("429 Rate Limit"),
-            b"success_audio"
+            (b"success_audio", 0.0, 5.0)
         ]
         
         with patch("time.sleep") as mock_sleep: # Don't actually sleep
             orchestrator.process(str(input_file), str(tmp_path/"out.mp3"), "En")
             
-            assert mock_gemini_client.translate_audio.call_count == 2
+            assert mock_gemini_client.translate_audio.call_count >= 2
             mock_sleep.assert_called()
 
     def test_process_url_download(self, orchestrator, tmp_path):

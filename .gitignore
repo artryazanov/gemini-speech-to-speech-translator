@@ -43,5 +43,8 @@ MANIFEST
 *.mp4
 *.wav
 *.webm
+*.pcm
 temp_chunk_*.mp3
 translated_*.mp3
+temp_audio/
+.coverage
