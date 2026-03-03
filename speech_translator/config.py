@@ -9,7 +9,7 @@ class Config:
     GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
     
     # Defaults with env overrides
-    THINKING_MODEL = os.getenv("THINKING_MODEL", "gemini-3-pro-preview")
+    THINKING_MODEL = os.getenv("THINKING_MODEL", "gemini-3.1-pro-preview")
     TTS_MODEL = os.getenv("TTS_MODEL", "gemini-2.5-pro-preview-tts")
     GEMINI_API_VERSION = os.getenv("GEMINI_API_VERSION", "v1beta")
     TEMP_DIR = Path(os.getenv("TEMP_DIR", "temp_audio"))

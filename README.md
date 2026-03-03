@@ -15,7 +15,7 @@ Transform your audio content into any language with high accuracy and natural-so
 ## 🚀 Features
 
 - **Hybrid STT+TTS Pipeline**: Utilizes a robust two-step process:
-  1.  **Speech-to-Text & Translation**: Uses `gemini-3-pro-preview` (configurable) for high-accuracy transcription and translation.
+  1.  **Speech-to-Text & Translation**: Uses `gemini-3.1-pro-preview` (configurable) for high-accuracy transcription and translation.
   2.  **Text-to-Speech**: Uses `gemini-2.5-pro-preview-tts` (configurable) to generate natural-sounding speech in the target language.
 - **Dialogue Support**: (`--mode dialogue`) Detects multiple speakers and assigns distinct voices (Man, Woman, Boy, Girl, etc.) to each.
 - **Natural Translation**: leveraging advanced TTS capabilities to maintain a natural audible flow.
@@ -64,7 +64,7 @@ Transform your audio content into any language with high accuracy and natural-so
    You can override the default models by setting environment variables in your `.env` file:
 
    ```bash
-   THINKING_MODEL=gemini-3-pro-preview
+   THINKING_MODEL=gemini-3.1-pro-preview
    TTS_MODEL=gemini-2.5-pro-preview-tts
    ```
 
