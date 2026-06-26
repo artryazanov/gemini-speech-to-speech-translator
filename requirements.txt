@@ -10,5 +10,5 @@ pytest-mock>=3.10.0
 pytest-cov>=4.1.0
 
 flake8>=6.0.0
-mypy>=1.0.0
+mypy>=2.1.0
 audioop-lts; python_version >= "3.13"
